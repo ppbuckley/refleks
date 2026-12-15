@@ -24,6 +24,7 @@ import { useBenchmarkProgressHistory } from "../../hooks/useBenchmarkProgressHis
 import { adjustColorForTheme, formatNumber } from "../../lib/detailFormatting";
 import {
   buildProgressTimeline,
+  dayTicks,
   rowAtOrBefore,
   seriesChanges,
   type HistoryLevel,
@@ -369,6 +370,10 @@ function HistoryChart({
     enabled: series.length <= 12,
   });
   const ticks = Array.from({ length: maxRank + 1 }, (_, i) => i);
+  const domainEnd = data.length
+    ? Math.max(domainStart, data[data.length - 1].time)
+    : domainStart;
+  const xTicks = dayTicks(domainStart, domainEnd);
 
   return (
     <ChartContainer
@@ -386,7 +391,9 @@ function HistoryChart({
           dataKey="time"
           type="number"
           scale="time"
-          domain={[domainStart, "dataMax"]}
+          domain={[domainStart, domainEnd]}
+          ticks={xTicks}
+          interval={0}
           tickFormatter={formatDateTick}
           tickLine={false}
           axisLine={false}
