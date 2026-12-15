@@ -42,13 +42,23 @@ const RANGE_DAYS: Record<Range, number | null> = {
   "1y": 365,
   all: null,
 };
-const PALETTE = [
-  "var(--chart-1)",
-  "var(--chart-2)",
-  "var(--chart-3)",
-  "var(--chart-4)",
-  "var(--chart-5)",
-];
+// Validated categorical order (see --series-* in index.css). Past eight
+// series the hues repeat with a dash pattern, so no two lines share both.
+const SERIES_COLORS = Array.from(
+  { length: 8 },
+  (_, i) => `var(--series-${i + 1})`,
+);
+const SERIES_DASHES = [undefined, "7 4", "2 3"] as const;
+
+type SeriesStyle = { color: string; dash?: string };
+
+function seriesStyle(index: number): SeriesStyle {
+  const n = SERIES_COLORS.length;
+  return {
+    color: SERIES_COLORS[index % n],
+    dash: SERIES_DASHES[Math.floor(index / n) % SERIES_DASHES.length],
+  };
+}
 const OVERALL_KEY = "overall";
 
 type Props = { progress: BenchmarkProgress };
@@ -107,15 +117,25 @@ export function ProgressHistoryWidget({ progress }: Props) {
     );
   }, [timeline, level, categoryFilter, t]);
 
-  const colorFor = useMemo(() => {
-    const map = new Map<string, string>();
-    visibleSeries.forEach((s, i) => {
-      const base =
-        level === "category" && s.color ? s.color : PALETTE[i % PALETTE.length];
-      map.set(s.key, adjustColorForTheme(base, "var(--card)", 0.94));
-    });
+  // Styles follow the entity: each series keeps its slot from the full list
+  // for its level, so the category filter never repaints a line.
+  // Categories keep the benchmark's own colors to match the table labels.
+  const styleFor = useMemo(() => {
+    const map = new Map<string, SeriesStyle>();
+    map.set(OVERALL_KEY, seriesStyle(0));
+    if (!timeline) return map;
+    const counters: Record<string, number> = {};
+    for (const s of timeline.series) {
+      const i = (counters[s.level] = (counters[s.level] ?? -1) + 1);
+      map.set(
+        s.key,
+        s.level === "category" && s.color
+          ? { color: adjustColorForTheme(s.color, "var(--card)", 0.94) }
+          : seriesStyle(i),
+      );
+    }
     return map;
-  }, [visibleSeries, level]);
+  }, [timeline]);
 
   // Chart rows: clip to range, anchor a point at the range start and at "now"
   // so step lines span the whole window.
@@ -169,7 +189,7 @@ export function ProgressHistoryWidget({ progress }: Props) {
   const chartConfig: ChartConfig = Object.fromEntries(
     visibleSeries.map((s) => [
       s.key,
-      { label: s.label, color: colorFor.get(s.key) },
+      { label: s.label, color: styleFor.get(s.key)?.color },
     ]),
   );
 
@@ -249,7 +269,7 @@ export function ProgressHistoryWidget({ progress }: Props) {
               data={chartData}
               series={visibleSeries}
               config={chartConfig}
-              colorFor={colorFor}
+              styleFor={styleFor}
               highlight={highlight}
               maxRank={maxRank}
               ranks={progress.ranks}
@@ -268,10 +288,7 @@ export function ProgressHistoryWidget({ progress }: Props) {
                     onMouseEnter={() => setHighlight(c.series.key)}
                     onMouseLeave={() => setHighlight(null)}
                   >
-                    <span
-                      className="h-2.5 w-2.5 shrink-0 rounded-full"
-                      style={{ backgroundColor: colorFor.get(c.series.key) }}
-                    />
+                    <LineSwatch style={styleFor.get(c.series.key)} />
                     <span className="min-w-0 flex-1 truncate text-foreground">
                       {c.series.label}
                     </span>
@@ -349,7 +366,7 @@ function HistoryChart({
   data,
   series,
   config,
-  colorFor,
+  styleFor,
   highlight,
   maxRank,
   ranks,
@@ -359,7 +376,7 @@ function HistoryChart({
   data: Record<string, number>[];
   series: HistorySeries[];
   config: ChartConfig;
-  colorFor: Map<string, string>;
+  styleFor: Map<string, SeriesStyle>;
   highlight: string | null;
   maxRank: number;
   ranks: RankDef[];
@@ -400,7 +417,7 @@ function HistoryChart({
           minTickGap={32}
         />
         <YAxis
-          domain={[0, maxRank]}
+          domain={[-0.15, maxRank]}
           ticks={ticks}
           interval={0}
           width={78}
@@ -447,7 +464,8 @@ function HistoryChart({
               {...animationProps}
               type="stepAfter"
               dataKey={s.key}
-              stroke={colorFor.get(s.key)}
+              stroke={styleFor.get(s.key)?.color}
+              strokeDasharray={styleFor.get(s.key)?.dash}
               strokeOpacity={dim ? 0.15 : 1}
               strokeWidth={
                 highlight === s.key
@@ -461,5 +479,22 @@ function HistoryChart({
         })}
       </LineChart>
     </ChartContainer>
+  );
+}
+
+/** Legend mark that shows both the hue and the dash pattern of a line. */
+function LineSwatch({ style }: { style?: SeriesStyle }) {
+  return (
+    <svg width="16" height="8" className="shrink-0" aria-hidden="true">
+      <line
+        x1="0"
+        y1="4"
+        x2="16"
+        y2="4"
+        stroke={style?.color}
+        strokeWidth="2.5"
+        strokeDasharray={style?.dash}
+      />
+    </svg>
   );
 }
